@@ -1050,12 +1050,28 @@ function abrirModalDetalhes(id) {
   const bodyContent = document.querySelector('#modalDetalhes .body-content');
   const secaoAntiga = document.getElementById('secaoCustos');
   if (secaoAntiga) secaoAntiga.remove();
-  const divCustos = document.createElement('div');
-  divCustos.id = 'secaoCustos';
-  divCustos.innerHTML = secaoCustos;
-  const cardParticipantes = bodyContent.querySelector('div[style*="background:#0f172a"]:last-child');
-  if (cardParticipantes) bodyContent.insertBefore(divCustos, cardParticipantes);
-  else bodyContent.appendChild(divCustos);
+  
+  const containerParticipantesOriginal = document.getElementById('detalhesAvatares')?.closest('div[style*="background:#0f172a"]');
+  
+  if (isEvento || r.semRacha) {
+    if (containerParticipantesOriginal) containerParticipantesOriginal.style.display = 'none';
+    
+    const divCustos = document.createElement('div');
+    divCustos.id = 'secaoCustos';
+    divCustos.innerHTML = `<div style="background:#0f172a; padding:14px; border-radius:14px; margin-bottom:16px; text-align:center;">
+      <div style="font-size:13px; color:#64748b;">Este é um passeio/evento. O pagamento e as inscrições são feitos direto com o organizador.</div>
+    </div>`;
+    bodyContent.appendChild(divCustos);
+  } else {
+    if (containerParticipantesOriginal) containerParticipantesOriginal.style.display = 'block';
+
+    const divCustos = document.createElement('div');
+    divCustos.id = 'secaoCustos';
+    divCustos.innerHTML = secaoCustos;
+    const cardParticipantes = bodyContent.querySelector('div[style*="background:#0f172a"]:last-child');
+    if (cardParticipantes) bodyContent.insertBefore(divCustos, cardParticipantes);
+    else bodyContent.appendChild(divCustos);
+  }
 
   const rodape = document.getElementById('detalhesRodapeBotao');
 
@@ -1072,14 +1088,43 @@ function abrirModalDetalhes(id) {
     rodape.innerHTML = `<button class="btn btn-secondary" disabled>😢 Lotado</button>`;
   } else if (!usuarioLogado) {
     rodape.innerHTML = `<div style="display:flex; gap:8px;">
-      <button class="btn btn-primary" style="flex:1;" onclick="abrirModalConfirmar()">🙋 Vou participar</button>
+      <button class="btn btn-primary" style="flex:1;" onclick="abrirModalConfirmar()">🙋 Quero participar</button>
       <button class="btn btn-secondary" style="width:auto;" onclick="entrarNoRole('${r.id}')">🔐 Login</button>
     </div>`;
   } else {
-    rodape.innerHTML = `<button class="btn btn-primary" onclick="entrarNoRole('${r.id}')">✋ Entrar no Rolê</button>`;
+    rodape.innerHTML = `<button class="btn btn-primary" onclick="entrarNoRole('${r.id}')">🙋 Quero participar</button>`;
   }
 
   document.getElementById('modalDetalhes').classList.add('ativo');
+
+  // MÁGICA FINAL: Roda após o modal abrir
+  setTimeout(() => {
+    const bContent = document.querySelector('#modalDetalhes .body-content');
+    if (!bContent) return;
+
+    if (isEvento || r.semRacha) {
+      const todasAsDivs = bContent.querySelectorAll('div');
+      
+      todasAsDivs.forEach(div => {
+        if (div.querySelector('.vagas-barra-bg') || (div.textContent.includes('Participantes') && div.textContent.includes('/'))) {
+          div.style.display = 'none';
+        }
+        if (div.textContent.trim() === 'Nenhum gasto registrado ainda.' || div.textContent.includes('Resumo de Custos')) {
+          div.style.display = 'none';
+        }
+      });
+
+      const avisoPasseio = document.createElement('div');
+      avisoPasseio.id = 'secaoCustos';
+      avisoPasseio.style.cssText = 'background:#0f172a; padding:14px; border-radius:14px; margin-bottom:16px; text-align:center;';
+      avisoPasseio.innerHTML = `<div style="font-size:13px; color:#64748b;">Este é um passeio/evento. O pagamento e as inscrições são feitos direto com o organizador.</div>`;
+      
+      const rd = document.getElementById('detalhesRodapeBotao');
+      if (rd && rd.parentNode) {
+        rd.parentNode.insertBefore(avisoPasseio, rd);
+      }
+    }
+  }, 50);
 }
 
 function fecharModalDetalhes() {
