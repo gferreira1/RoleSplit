@@ -1,53 +1,51 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
-import { initializeFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
-import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
-import { firebaseConfig } from './firebase-config.js';
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+
+// Ajuste o caminho relativo conforme a localização do seu script/HTML
+// Se o HTML estiver dentro de RoleSplit/:
+import { firebaseConfig } from "./firebase-config.js";
+
+// Ou, se estiver na raiz SistemaRole/:
+// import { firebaseConfig } from "./RoleSplit/firebase-config.js";
 
 const app = initializeApp(firebaseConfig);
-const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 const auth = getAuth(app);
+const db = getFirestore(app);
 
-const novoTripNovaHartz = {
-  id: "role-trip-nova-hartz-dezembro",
-  
-  // ⚠️ Nomes corretos para o seu app.js ler
-  nome: "Cascatas Nova Hartz - Trip Clicks do Sul", 
-  data: new Date('2026-12-06T08:00:00').getTime(), 
-  vagas: 30, 
+const EMAIL_ADMIN = "admin@rolesplit.com.br";
+const SENHA_ADMIN = "R12345678";
+
+const roleCaravanaCocaCola = {
+  id: "role-caravana-coca-cola-santa-cruz-2026",
+  nome: "Caravana de Natal Coca-Cola - Santa Cruz do Sul",
+  data: new Date("2026-12-02T20:00:00").getTime(),
+  vagas: 100,
   estado: "RS",
-  cidade: "Nova Hartz", 
-  local: "Saída de Porto Alegre e Região", 
-  tipoRole: "Aventura", 
-  refinamento: "Cachoeiras",
-  descricao: "Elas estão de volta! Cascatas Nova Hartz RS. Serão 3 cascatas em um só dia... Investimento: R$ 139. Reservas: (51) 98918-5579.",
-  
-  privado: false, 
-  imagem: "img/cachoeirahartz.jpeg", // Verifique se este arquivo existe na pasta
-  admin: "Trip Clicks do Sul",
-  adminEmail: "contato@tripclicksdosul.com.br",
-  participantes: ["Trip Clicks do Sul"],
-  participantesEmails: ["contato@tripclicksdosul.com.br"],
+  cidade: "Santa Cruz do Sul",
+  local: "Saída: Stok Center (BR-471, 121) | Encerramento: Rua Pereira da Cunha (Praça 13 de Maio)",
+  tipoRole: "Cultural",
+  refinamento: "Natal / Evento ao Ar Livre",
+  descricao:
+    "Caravana de Natal Coca-Cola FEMSA Brasil em Santa Cruz do Sul! Comitiva com cinco caminhões temáticos iluminados e recursos audiovisuais. Concentração das 20h às 20h30 no Stok Center (BR-471, 121). Trajeto: Rua João Fuller, Av. Independência (região da Unisc), Rua São José, Rua Sete de Setembro (Centro) e encerramento na Rua Pereira da Cunha, ao lado da Praça 13 de Maio (próximo ao viaduto do Arroio Grande). Evento gratuito.",
+  privado: false,
+  imagem: "img/caravana-coca-cola.jpeg",
+  admin: "RoleSplit Admin",
+  adminEmail: EMAIL_ADMIN,
+  participantes: ["RoleSplit Admin"],
+  participantesEmails: [EMAIL_ADMIN],
   gastos: [],
   acertosPagos: [],
-  criadoEm: Date.now()
+  criadoEm: Date.now(),
 };
 
 async function cadastrarRole() {
   try {
-    console.log("🔐 Autenticando anonimamente...");
-    await signInAnonymously(auth);
-    console.log("✅ Autenticado!");
-
-    console.log("⏳ Salvando o role...");
-    // O ID que você definiu
-    await setDoc(doc(db, "roles", novoTripNovaHartz.id), novoTripNovaHartz);
-    
-    console.log("🎉 SUCESSO! O role foi cadastrado.");
-    alert("🎉 Role cadastrado com sucesso! Volte para o app.");
-    
+    await signInWithEmailAndPassword(auth, EMAIL_ADMIN, SENHA_ADMIN);
+    await setDoc(doc(db, "roles", roleCaravanaCocaCola.id), roleCaravanaCocaCola);
+    console.log("🎉 SUCESSO! Caravana da Coca-Cola cadastrada com sucesso.");
   } catch (error) {
     console.error("❌ Erro ao cadastrar:", error);
-    alert("❌ Erro: " + error.message);
   }
 }
 
