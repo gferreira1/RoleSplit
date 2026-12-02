@@ -359,23 +359,32 @@
   </div>
 </div>
 
-<!-- MODAL DE PERFIL PÚBLICO -->
+<!-- MODAL DE PERFIL PÚBLICO (pessoa ou organizador) -->
 <div class="modal-overlay center" id="modalPerfilPublico">
   <div class="modal-auth" style="max-width: 420px;">
     <button class="btn-fechar" onclick="fecharPerfilPublico()">✕</button>
-    <div style="text-align: center; margin-bottom: 20px;">
+
+    <div style="text-align: center; margin-bottom: 16px;">
       <div class="perfil-avatar" id="pubPerfilAvatar" style="margin: 0 auto 10px;">?</div>
-      <h2 id="pubPerfilNome">Nome</h2>
-      <p id="pubPerfilEmail" style="font-size: 12px; color: #94a3b8;">@email.com</p>
-      <div style="display: flex; justify-content: center; gap: 20px; margin: 15px 0;">
-        <div><strong id="pubPerfilRoles" style="font-size: 18px; color: #10b981;">0</strong><br><span style="font-size: 10px; color: #94a3b8;">Roles</span></div>
-        <div><strong id="pubPerfilSeguidores" style="font-size: 18px; color: #3b82f6;">0</strong><br><span style="font-size: 10px; color: #94a3b8;">Seguidores</span></div>
-        <div><strong id="pubPerfilSeguindo" style="font-size: 18px; color: #3b82f6;">0</strong><br><span style="font-size: 10px; color: #94a3b8;">Seguindo</span></div>
-      </div>
-      <button id="btnSeguir" class="btn btn-primary" onclick="toggleSeguir()" style="padding: 10px;">➕ Seguir</button>
+      <h2 id="pubPerfilNome" style="margin-bottom: 4px;">Nome</h2>
+      <span id="pubPerfilVerificado" style="display:none; background:rgba(59,130,246,0.2); color:#93c5fd; font-size:11px; font-weight:800; padding:2px 8px; border-radius:6px;">✔ Verificado</span>
+      <p id="pubPerfilEmail" style="font-size: 12px; color: #94a3b8; margin-top: 6px;">Cidade</p>
     </div>
-    <h3 style="font-size: 14px; color: #f1f5f9; margin-bottom: 10px;">Próximos Roles</h3>
-    <div id="pubPerfilRolesLista" style="max-height: 200px; overflow-y: auto;">
+
+    <p id="pubPerfilBio" style="display:none; font-size:13px; color:#94a3b8; margin:0 0 12px; text-align:center;"></p>
+
+    <button id="btnPerfilWhats" class="btn btn-secondary" style="display:none; margin-bottom:12px;">💬 Falar no WhatsApp</button>
+
+    <div style="display: flex; justify-content: center; gap: 20px; margin: 15px 0;">
+      <div><strong id="pubPerfilRoles" style="font-size: 18px; color: #10b981;">0</strong><br><span style="font-size: 10px; color: #94a3b8;">Roles</span></div>
+      <div><strong id="pubPerfilSeguidores" style="font-size: 18px; color: #3b82f6;">0</strong><br><span style="font-size: 10px; color: #94a3b8;">Seguidores</span></div>
+      <div><strong id="pubPerfilSeguindo" style="font-size: 18px; color: #3b82f6;">0</strong><br><span style="font-size: 10px; color: #94a3b8;">Seguindo</span></div>
+    </div>
+
+    <button id="btnSeguir" class="btn btn-primary" onclick="toggleSeguir()" style="padding: 10px; margin-bottom: 16px;">➕ Seguir</button>
+
+    <h3 style="font-size: 14px; color: #f1f5f9; margin-bottom: 10px;">Roles</h3>
+    <div id="pubPerfilRolesLista" style="max-height: 220px; overflow-y: auto;">
       <div class="empty">Carregando...</div>
     </div>
   </div>
@@ -450,9 +459,63 @@
         <div class="req" data-req="numero"><span class="icone-req">⭕</span> Pelo menos 1 número</div>
       </div>
     </div>
+
+    <!-- NOVO: tipo de conta -->
+    <div class="input-group" style="margin-top: 16px;">
+      <label>O que você vai fazer aqui?</label>
+
+      <label style="display:flex; align-items:flex-start; gap:10px; padding:10px; background:#0f172a; border:1px solid rgba(255,255,255,0.08); border-radius:12px; margin-top:8px; cursor:pointer;">
+        <input type="radio" name="cadTipoConta" value="pessoa" checked style="margin-top:3px;">
+        <span>
+          <strong style="display:block; font-size:13px; color:#f1f5f9;">Participar de rolês</strong>
+          <span style="font-size:11px; color:#94a3b8;">Entrar em rolês, dividir gastos, seguir amigos.</span>
+        </span>
+      </label>
+
+      <label style="display:flex; align-items:flex-start; gap:10px; padding:10px; background:#0f172a; border:1px solid rgba(255,255,255,0.08); border-radius:12px; margin-top:8px; cursor:pointer;">
+        <input type="radio" name="cadTipoConta" value="organizador" style="margin-top:3px;">
+        <span>
+          <strong style="display:block; font-size:13px; color:#f1f5f9;">Organizar e vender passeios</strong>
+          <span style="font-size:11px; color:#94a3b8;">Perfil verificado, WhatsApp e reservas — sujeito à aprovação.</span>
+        </span>
+      </label>
+    </div>
+
     <button class="btn btn-primary" onclick="fazerCadastro()">Criar Conta</button>
     <span class="link" onclick="trocarModalAuth('login')">Já tem conta? <strong>Entrar</strong></span>
     <span class="link" onclick="fecharModalAuth()" style="color:#94a3b8;">Agora não</span>
+  </div>
+</div>
+
+<!-- MODAL EDITAR E-MAIL -->
+<div class="modal-overlay center" id="modalEditarEmail">
+  <div class="modal-auth">
+    <button class="btn-fechar" onclick="fecharModalEditarEmail()">✕</button>
+    <div class="emoji">📧</div>
+    <h2>Trocar E-mail</h2>
+    <p class="sub">Você vai precisar confirmar sua senha.</p>
+
+    <div class="input-group">
+      <label for="editEmailAtual">E-mail atual</label>
+      <input type="email" id="editEmailAtual" disabled style="opacity:0.6;">
+    </div>
+
+    <div class="input-group">
+      <label for="editEmailNovo">Novo e-mail *</label>
+      <input type="email" id="editEmailNovo" placeholder="novo@email.com" autocomplete="email">
+    </div>
+
+    <div class="input-group">
+      <label for="editEmailSenha">Senha atual *</label>
+      <input type="password" id="editEmailSenha" placeholder="••••••••" autocomplete="current-password">
+    </div>
+
+    <div class="aviso-vermelho" style="font-size:12px; background:rgba(245,158,11,0.15); border-color:#f59e0b; color:#fcd34d;">
+      ⚠️ Ao trocar, seu perfil, roles, seguidores e reservas serão migrados para o novo e-mail. Pode levar alguns segundos.
+    </div>
+
+    <button class="btn btn-primary" onclick="confirmarTrocaEmail()">Confirmar troca</button>
+    <span class="link" onclick="fecharModalEditarEmail()" style="color:#94a3b8;">Cancelar</span>
   </div>
 </div>
 

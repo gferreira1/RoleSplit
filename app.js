@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
-import { initializeFirestore, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, collection, updateDoc, arrayUnion, arrayRemove }
+import { initializeFirestore, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, collection, updateDoc, arrayUnion, arrayRemove, addDoc }
   from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import { getAuth, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile, EmailAuthProvider, reauthenticateWithCredential, deleteUser, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
@@ -29,18 +29,11 @@ const TIPOS = {
 function paraTimestamp(valor) {
   if (valor === null || valor === undefined || valor === '') return 0;
   if (typeof valor === 'number') return valor;
-  
   const str = String(valor).trim();
-  
-  // Se for timestamp em string (ex: "1796162400000")
   const comoNum = Number(str);
   if (!isNaN(comoNum) && str.length >= 10) return comoNum;
-  
-  // Tenta formato ISO ou BR (ex: "2024-11-01" ou "01/11/2024")
   let d = new Date(str);
   if (!isNaN(d.getTime())) return d.getTime();
-  
-  // Tenta DD/MM/YYYY manualmente (caso o navegador falhe)
   const br = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (br) {
     d = new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]));
@@ -51,11 +44,9 @@ function paraTimestamp(valor) {
 
 function ehFuturo(dataDoItem) {
   const ts = paraTimestamp(dataDoItem);
-  if (!ts) return false; 
-  
+  if (!ts) return false;
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
-  
   return ts >= hoje.getTime();
 }
 
@@ -120,7 +111,7 @@ let rolePainelAberto = null;
 let acaoPendentePosLogin = null;
 let senhaReauth = '';
 let excluirEmAndamento = false;
-
+let perfilPublicoColecao = 'usuarios';
 let perfilPublicoEmail = '';
 
 // Filtros
@@ -151,15 +142,15 @@ function toast(msg, erro = false) {
 }
 
 function formatarReal(v) { return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
-function formatarData(ts) { 
+function formatarData(ts) {
   const t = paraTimestamp(ts);
   if (!t) return 'Data não informada';
-  return new Date(t).toLocaleDateString('pt-BR'); 
+  return new Date(t).toLocaleDateString('pt-BR');
 }
-function formatarDataLong(ts) { 
+function formatarDataLong(ts) {
   const t = paraTimestamp(ts);
   if (!t) return 'Data não informada';
-  return new Date(t).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); 
+  return new Date(t).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function gerarCodigo() {
@@ -170,6 +161,22 @@ function gerarCodigo() {
 }
 
 function normalizarEmail(e) { return (e || '').toLowerCase().trim(); }
+
+function escaparHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+function ehRolePublico(r) {
+  return r.privado === false || r.privado === undefined;
+}
+
+function limparTelefone(t) {
+  let n = String(t || '').replace(/\D/g, '');
+  if (n.length <= 11) n = '55' + n;
+  return n;
+}
 
 function getDeviceId() {
   let id = localStorage.getItem('deviceId');
@@ -275,57 +282,43 @@ onAuthStateChanged(auth, (user) => {
   }
 });
 
-// ============ ESCUTA FIREBASE (BLINDADA) ============
+// ============ ESCUTA FIREBASE (SEM LISTENER DUPLICADO) ============
 function escutarRolesFirebase() {
-  onSnapshot(collection(db, "roles"), (snapshotRoles) => {
-    todosOsRoles = [];
-    snapshotRoles.forEach(d => todosOsRoles.push({ id: d.id, ...d.data() }));
+  let snapRoles = null;
+  let snapEventos = null;
 
-    // 1. Filtra os roles normais (privados e públicos)
-    const rolesPublicos = todosOsRoles.filter(r => {
+  function juntarERenderizar() {
+    const rolesPublicos = (snapRoles || []).filter(r => {
       const publico = (r.privado === false || r.privado === undefined);
       if (!publico) return false;
-      
-      // Se for evento fixo (ex: ponto turístico), aparece sempre
       if (r.fixo === true) return true;
-      
-      // Se não tem data, aparece
       if (!r.data) return true;
-      
-      // Se tem data, só aparece se for hoje ou no futuro
       return ehFuturo(r.data);
     });
 
-    // 2. Filtra os eventos da cidade
-    onSnapshot(collection(db, "eventosCidade"), (snapshotEventos) => {
-      const eventosCidade = [];
-      snapshotEventos.forEach(d => {
-        const ev = { id: d.id, ...d.data() };
-        
-        // REGRA: SÓ APARECE SE FOR FUTURO. AQUI NÃO TEM DESCULPA DE "FIXO".
-        // Se por acaso o banco tiver eventos antigos com 'fixo: true', eles vão cair aqui.
-        if (ehFuturo(ev.data)) {
-          eventosCidade.push(ev);
-        }
-      });
+    const eventosCidade = (snapEventos || []).filter(ev => ehFuturo(ev.data));
 
-      // Junta tudo
-      roles = [...eventosCidade, ...rolesPublicos];
-      
-      // Ordena do mais próximo para o mais distante
-      roles.sort((a, b) => {
-        return paraTimestamp(a.data) - paraTimestamp(b.data);
-      });
+    roles = [...eventosCidade, ...rolesPublicos];
+    roles.sort((a, b) => paraTimestamp(a.data) - paraTimestamp(b.data));
 
-      aplicarFiltros();
+    aplicarFiltros();
+    if (document.getElementById('tela-meus').classList.contains('ativa')) renderizarMeusRoles();
+    if (roleSelecionadoId) abrirModalDetalhes(roleSelecionadoId);
+    if (rolePainelAberto) renderizarPainel();
+  }
 
-      if (document.getElementById('tela-meus').classList.contains('ativa')) renderizarMeusRoles();
-      if (roleSelecionadoId) abrirModalDetalhes(roleSelecionadoId);
-      if (rolePainelAberto) renderizarPainel();
-    });
-  }, (err) => {
-    console.error("Erro ao escutar roles:", err);
-  });
+  onSnapshot(collection(db, "roles"), (snap) => {
+    todosOsRoles = [];
+    snap.forEach(d => todosOsRoles.push({ id: d.id, ...d.data() }));
+    snapRoles = todosOsRoles;
+    juntarERenderizar();
+  }, (err) => console.error("Erro ao escutar roles:", err));
+
+  onSnapshot(collection(db, "eventosCidade"), (snap) => {
+    snapEventos = [];
+    snap.forEach(d => snapEventos.push({ id: d.id, ...d.data() }));
+    juntarERenderizar();
+  }, (err) => console.error("Erro ao escutar eventos:", err));
 }
 
 // ============ FILTROS ============
@@ -631,30 +624,66 @@ function fazerCadastro() {
     }
 
     const nomeCompleto = nome + ' ' + sobrenome;
+    const emailId = normalizarEmail(email);
 
+    let cred = null;
     try {
       toast('Criando conta...');
-      const cred = await createUserWithEmailAndPassword(auth, email, senha);
-      await updateProfile(cred.user, { displayName: nomeCompleto });
-      usuarioAtual = nomeCompleto;
-      usuarioEmail = email;
-      localStorage.setItem('rolesplit_usuario', nomeCompleto);
-      await setDoc(doc(db, "usuarios", email), { nome: nomeCompleto, seguidores: [], seguindo: [] });
+      cred = await createUserWithEmailAndPassword(auth, emailId, senha);
 
-      document.getElementById('cadNome').value = '';
-      document.getElementById('cadSobrenome').value = '';
-      document.getElementById('cadEmail').value = '';
-      document.getElementById('cadSenha').value = '';
-      const f = document.getElementById('forcaSenha'); if (f) f.style.display = 'none';
-      const rq = document.getElementById('senhaReq'); if (rq) rq.style.display = 'none';
-      document.getElementById('modalCadastro').classList.remove('ativo');
-      atualizarMenuLateral();
-      toast('✅ Conta criada! Bem-vindo, ' + nome + '!');
+      try {
+        await updateProfile(cred.user, { displayName: nomeCompleto });
+        await cred.user.getIdToken(true);
+
+        usuarioAtual = nomeCompleto;
+        usuarioEmail = emailId;
+        localStorage.setItem('rolesplit_usuario', nomeCompleto);
+
+        const tipoEscolhido = document.querySelector('input[name="cadTipoConta"]:checked')?.value || 'pessoa';
+
+        const refUser = doc(db, "usuarios", emailId);
+        let existente = null;
+        try { existente = await getDoc(refUser); } catch (e) { console.warn('getDoc falhou:', e); }
+
+        if (!existente || !existente.exists()) {
+          await setDoc(refUser, {
+            nome: nomeCompleto,
+            tipo: 'pessoa',
+            solicitouOrganizador: tipoEscolhido === 'organizador',
+            seguidores: [],
+            seguindo: []
+          });
+        }
+
+        document.getElementById('cadNome').value = '';
+        document.getElementById('cadSobrenome').value = '';
+        document.getElementById('cadEmail').value = '';
+        document.getElementById('cadSenha').value = '';
+        const f = document.getElementById('forcaSenha'); if (f) f.style.display = 'none';
+        const rq = document.getElementById('senhaReq'); if (rq) rq.style.display = 'none';
+        document.getElementById('modalCadastro').classList.remove('ativo');
+        atualizarMenuLateral();
+
+        if (tipoEscolhido === 'organizador') {
+          toast('Conta criada! Vamos te chamar pra liberar o perfil de organizador.');
+        } else {
+          toast('✅ Conta criada! Bem-vindo, ' + nome + '!');
+        }
+
+      } catch (err) {
+        console.error('Falha pós-auth, revertendo:', err);
+        try { await cred.user.delete(); } catch (e) { console.warn('não deu pra apagar:', e); }
+        toast('Erro ao finalizar cadastro: ' + (err?.code || err?.message), true);
+      }
+
     } catch (err) {
+      console.error('CADASTRO FALHOU:', err);
       let msg = 'Erro ao criar conta.';
       if (err.code === 'auth/email-already-in-use') msg = 'Email já cadastrado. Faça login.';
       else if (err.code === 'auth/weak-password') msg = 'Senha muito fraca.';
       else if (err.code === 'auth/invalid-email') msg = 'Email inválido.';
+      else if (err.code === 'auth/operation-not-allowed') msg = 'Cadastro por e-mail desabilitado no projeto.';
+      else if (err?.message) msg = err.message;
       toast(msg, true);
     }
   })();
@@ -682,15 +711,23 @@ function executarAcao(acao) {
   else if (acao && typeof acao === 'object') {
     if (acao.tipo === 'entrar') entrarNoRole(acao.roleId);
     else if (acao.tipo === 'seguir') {
-      abrirPerfilPublico(acao.email, acao.nome).then(() => toggleSeguir());
+      const abrir = acao.colecao === 'organizadores'
+        ? abrirPerfilOrganizador(acao.email)
+        : abrirPerfilPublico(acao.email, acao.nome);
+      abrir.then(() => toggleSeguir());
     }
   }
 }
 
 // ============ PERFIL PÚBLICO ============
 function abrirPerfilAdmin() {
-  const r = todosOsRoles.find(x => x.id == roleSelecionadoId) || roles.find(x => x.id == roleSelecionadoId);
-  if (r && r.adminEmail) {
+  const r = todosOsRoles.find(x => x.id == roleSelecionadoId)
+          || roles.find(x => x.id == roleSelecionadoId);
+  if (!r) return;
+  if (r.organizadorId) {
+    fecharModalDetalhes();
+    abrirPerfilOrganizador(r.organizadorId);
+  } else if (r.adminEmail) {
     fecharModalDetalhes();
     abrirPerfilPublico(r.adminEmail, r.admin);
   } else {
@@ -701,42 +738,122 @@ function abrirPerfilAdmin() {
 function abrirPerfilPublico(email, nome) {
   return (async () => {
     perfilPublicoEmail = email;
-    document.getElementById('pubPerfilNome').innerText = nome;
-    document.getElementById('pubPerfilEmail').innerText = email;
-    document.getElementById('pubPerfilAvatar').innerText = nome.charAt(0).toUpperCase();
-
+    perfilPublicoColecao = 'usuarios';
     try {
       const snap = await getDoc(doc(db, "usuarios", email));
-      let dados = { seguidores: [], seguindo: [] };
-      if (snap.exists()) dados = snap.data();
-      else await setDoc(doc(db, "usuarios", email), { nome, seguidores: [], seguindo: [] });
+      const dados = snap.exists() ? snap.data() : { seguidores: [], seguindo: [] };
+      const ehOrg = dados.tipo === 'organizador';
+      const nomeExibir = dados.nome || nome || '';
+
+      document.getElementById('pubPerfilNome').innerText = nomeExibir;
+      document.getElementById('pubPerfilAvatar').innerText = nomeExibir.charAt(0).toUpperCase();
+      document.getElementById('pubPerfilEmail').innerText = dados.cidade || '';
+
+      const badge = document.getElementById('pubPerfilVerificado');
+      if (badge) badge.style.display = (ehOrg && dados.verificado) ? 'inline-block' : 'none';
+
+      const bio = document.getElementById('pubPerfilBio');
+      if (bio) { bio.innerText = dados.bio || ''; bio.style.display = dados.bio ? 'block' : 'none'; }
+
+      const btnWhats = document.getElementById('btnPerfilWhats');
+      if (btnWhats) {
+        if (ehOrg && dados.whatsapp) {
+          btnWhats.style.display = 'block';
+          btnWhats.onclick = () => window.open(`https://wa.me/${limparTelefone(dados.whatsapp)}`, '_blank');
+        } else btnWhats.style.display = 'none';
+      }
 
       document.getElementById('pubPerfilSeguidores').innerText = (dados.seguidores || []).length;
       document.getElementById('pubPerfilSeguindo').innerText = (dados.seguindo || []).length;
+      atualizarBotaoSeguir((dados.seguidores || []).includes(usuarioEmail));
 
-      const euSigo = (dados.seguidores || []).includes(usuarioEmail);
-      atualizarBotaoSeguir(euSigo);
+      const doUsuario = todosOsRoles.filter(r =>
+        normalizarEmail(r.adminEmail) === normalizarEmail(email) && ehRolePublico(r));
+      const proximos = doUsuario
+        .filter(r => r.fixo || !r.data || ehFuturo(r.data))
+        .sort((a, b) => paraTimestamp(a.data) - paraTimestamp(b.data));
+      const realizados = doUsuario.length - proximos.length;
 
-      const rolesDaPessoa = todosOsRoles.filter(r => r.adminEmail === email || (r.participantesEmails || []).includes(email));
-      document.getElementById('pubPerfilRoles').innerText = rolesDaPessoa.length;
+      document.getElementById('pubPerfilRoles').innerText = proximos.length;
 
-      const lista = document.getElementById('pubPerfilRolesLista');
-      if (rolesDaPessoa.length === 0) {
-        lista.innerHTML = '<div class="empty" style="padding: 20px;">Nenhum role público no momento.</div>';
-      } else {
-        lista.innerHTML = rolesDaPessoa.map(r => `
-          <div class="card-mini" style="margin-bottom: 8px;" onclick="fecharPerfilPublico(); abrirModalDetalhes('${r.id}')">
-            <div class="conteudo" style="padding: 10px;">
-              <div class="titulo">${r.nome}</div>
-              <div class="data">📅 ${formatarData(r.data)}</div>
+      const topo = (ehOrg && realizados > 0)
+        ? `<div style="font-size:12px; color:#10b981; font-weight:700; margin-bottom:10px;">✅ ${realizados} rolê(s) já realizado(s)</div>` : '';
+      const vazio = ehOrg ? 'Nenhum rolê próximo no momento.' : 'Nenhum rolê público no momento.';
+
+      document.getElementById('pubPerfilRolesLista').innerHTML = proximos.length === 0
+        ? topo + `<div class="empty" style="padding:20px;">${vazio}</div>`
+        : topo + proximos.map(r => `
+          <div class="card-mini" style="margin-bottom:8px;" onclick="fecharPerfilPublico(); abrirModalDetalhes('${r.id}')">
+            <div class="conteudo" style="padding:10px;">
+              <div class="titulo">${escaparHtml(r.nome)}</div>
+              <div class="data">📅 ${formatarData(r.data)}${r.preco ? ' · ' + formatarReal(r.preco) : ''}</div>
             </div>
-          </div>
-        `).join('');
-      }
+          </div>`).join('');
 
       document.getElementById('modalPerfilPublico').classList.add('ativo');
     } catch (error) {
       console.error("Erro ao carregar perfil:", error);
+      toast('Erro ao carregar perfil.', true);
+    }
+  })();
+}
+
+function abrirPerfilOrganizador(orgId) {
+  return (async () => {
+    perfilPublicoEmail = orgId;
+    perfilPublicoColecao = 'organizadores';
+    try {
+      const snap = await getDoc(doc(db, 'organizadores', orgId));
+      if (!snap.exists()) { toast('Perfil não encontrado.', true); return; }
+      const dados = snap.data();
+      const nomeExibir = dados.nome || '';
+
+      document.getElementById('pubPerfilNome').innerText = nomeExibir;
+      document.getElementById('pubPerfilAvatar').innerText = nomeExibir.charAt(0).toUpperCase();
+      document.getElementById('pubPerfilEmail').innerText = dados.cidade || '';
+
+      const badge = document.getElementById('pubPerfilVerificado');
+      if (badge) badge.style.display = dados.verificado ? 'inline-block' : 'none';
+
+      const bio = document.getElementById('pubPerfilBio');
+      if (bio) { bio.innerText = dados.bio || ''; bio.style.display = dados.bio ? 'block' : 'none'; }
+
+      const btnWhats = document.getElementById('btnPerfilWhats');
+      if (btnWhats) {
+        if (dados.whatsapp) {
+          btnWhats.style.display = 'block';
+          btnWhats.onclick = () => window.open(`https://wa.me/${limparTelefone(dados.whatsapp)}`, '_blank');
+        } else btnWhats.style.display = 'none';
+      }
+
+      document.getElementById('pubPerfilSeguidores').innerText = (dados.seguidores || []).length;
+      document.getElementById('pubPerfilSeguindo').innerText = (dados.seguindo || []).length;
+      atualizarBotaoSeguir((dados.seguidores || []).includes(usuarioEmail));
+
+      const doOrg = todosOsRoles.filter(r => r.organizadorId === orgId && ehRolePublico(r));
+      const proximos = doOrg
+        .filter(r => r.fixo || !r.data || ehFuturo(r.data))
+        .sort((a, b) => paraTimestamp(a.data) - paraTimestamp(b.data));
+      const realizados = doOrg.length - proximos.length;
+
+      document.getElementById('pubPerfilRoles').innerText = proximos.length;
+
+      const topo = realizados > 0
+        ? `<div style="font-size:12px; color:#10b981; font-weight:700; margin-bottom:10px;">✅ ${realizados} rolê(s) já realizado(s)</div>` : '';
+
+      document.getElementById('pubPerfilRolesLista').innerHTML = proximos.length === 0
+        ? topo + `<div class="empty" style="padding:20px;">Nenhum rolê próximo no momento.</div>`
+        : topo + proximos.map(r => `
+          <div class="card-mini" style="margin-bottom:8px;" onclick="fecharPerfilPublico(); abrirModalDetalhes('${r.id}')">
+            <div class="conteudo" style="padding:10px;">
+              <div class="titulo">${escaparHtml(r.nome)}</div>
+              <div class="data">📅 ${formatarData(r.data)}${r.preco ? ' · ' + formatarReal(r.preco) : ''}</div>
+            </div>
+          </div>`).join('');
+
+      document.getElementById('modalPerfilPublico').classList.add('ativo');
+    } catch (e) {
+      console.error(e);
       toast('Erro ao carregar perfil.', true);
     }
   })();
@@ -762,14 +879,25 @@ function atualizarBotaoSeguir(euSigo) {
 
 function toggleSeguir() {
   return (async () => {
-    if (!usuarioLogado) { pedirLogin({ tipo: 'seguir', email: perfilPublicoEmail, nome: document.getElementById('pubPerfilNome').innerText }); return; }
-    if (perfilPublicoEmail === usuarioEmail) { toast('Você não pode seguir a si mesmo!', true); return; }
+    if (!usuarioLogado) {
+      pedirLogin({
+        tipo: 'seguir',
+        email: perfilPublicoEmail,
+        colecao: perfilPublicoColecao,
+        nome: document.getElementById('pubPerfilNome').innerText
+      });
+      return;
+    }
+    if (perfilPublicoColecao === 'usuarios' && perfilPublicoEmail === usuarioEmail) {
+      toast('Você não pode seguir a si mesmo!', true);
+      return;
+    }
 
     const btn = document.getElementById('btnSeguir');
     const euSigo = btn.innerText.includes('Seguindo');
 
     const refMeu = doc(db, "usuarios", usuarioEmail);
-    const refDele = doc(db, "usuarios", perfilPublicoEmail);
+    const refDele = doc(db, perfilPublicoColecao, perfilPublicoEmail);
 
     try {
       const meuSnap = await getDoc(refMeu);
@@ -783,7 +911,7 @@ function toggleSeguir() {
       } else {
         await updateDoc(refMeu, { seguindo: arrayUnion(perfilPublicoEmail) });
         await updateDoc(refDele, { seguidores: arrayUnion(usuarioEmail) });
-        toast('✅ Agora você segue essa pessoa!');
+        toast('✅ Agora você segue!');
         atualizarBotaoSeguir(true);
       }
 
@@ -809,6 +937,7 @@ function atualizarPerfilUI() {
         <h3 style="font-size:20px; font-weight:800;">${usuarioAtual}</h3>
         <p style="font-size:12px; color:#94a3b8; margin-top:2px;">${usuarioEmail}</p>
         <button class="btn btn-secondary" style="margin-top:16px;" onclick="abrirModalNome(true)">✏️ Trocar Nome</button>
+        <button class="btn btn-secondary" style="margin-top:8px;" onclick="abrirModalEditarEmail()">📧 Trocar E-mail</button>
         <button class="btn btn-secondary" style="margin-top:8px;" onclick="fazerLogout()">🚪 Sair</button>
       </div>
       <div class="card">
@@ -866,6 +995,102 @@ function abrirModalNome(edicao) {
     atualizarMenuLateral();
     toast('✅ Nome atualizado!');
   }
+}
+
+// ============ EDITAR E-MAIL ============
+function abrirModalEditarEmail() {
+  if (!usuarioLogado) { toast('Faça login primeiro', true); return; }
+  document.getElementById('editEmailAtual').value = usuarioEmail;
+  document.getElementById('editEmailNovo').value = '';
+  document.getElementById('editEmailSenha').value = '';
+  document.getElementById('modalEditarEmail').classList.add('ativo');
+  setTimeout(() => document.getElementById('editEmailNovo')?.focus(), 100);
+}
+
+function fecharModalEditarEmail() {
+  document.getElementById('modalEditarEmail').classList.remove('ativo');
+}
+
+function confirmarTrocaEmail() {
+  return (async () => {
+    const novoEmailRaw = document.getElementById('editEmailNovo').value.trim();
+    const senha = document.getElementById('editEmailSenha').value;
+
+    if (!novoEmailRaw || !novoEmailRaw.includes('@')) { toast('Digite um e-mail válido', true); return; }
+    if (!senha) { toast('Digite sua senha', true); return; }
+
+    const novoEmail = normalizarEmail(novoEmailRaw);
+    const emailAntigo = normalizarEmail(usuarioEmail);
+
+    if (novoEmail === emailAntigo) { toast('É o mesmo e-mail', true); return; }
+
+    const user = auth.currentUser;
+    if (!user) { toast('Sessão expirada. Faça login de novo.', true); return; }
+
+    const nomeSalvo = usuarioAtual;
+
+    try {
+      toast('Verificando dados...');
+      const cred = EmailAuthProvider.credential(user.email, senha);
+      await reauthenticateWithCredential(user, cred);
+
+      // 1. Pega os dados do perfil antigo antes de tudo
+      const snapAntigo = await getDoc(doc(db, 'usuarios', emailAntigo));
+      const dadosAntigos = snapAntigo.exists() ? snapAntigo.data() : { seguidores: [], seguindo: [] };
+      
+      // 2. Desloga a conta antiga
+      toast('Deslogando conta antiga...');
+      await signOut(auth);
+
+      // 3. Cria a conta nova com o e-mail e a mesma senha (e já loga automaticamente)
+      toast('Criando conta com o novo e-mail...');
+      const novoCred = await createUserWithEmailAndPassword(auth, novoEmail, senha);
+      await updateProfile(novoCred.user, { displayName: nomeSalvo });
+
+      // 4. Cria o documento novo no Firestore
+      toast('Migrando perfil...');
+      await setDoc(doc(db, 'usuarios', novoEmail), dadosAntigos);
+
+      // 5. Migra os roles que ele era dono
+      try {
+        const rolesSnap = await getDocs(collection(db, 'roles'));
+        for (const d of rolesSnap.docs) {
+          const r = d.data();
+          if ((r.adminEmail || '').toLowerCase() === emailAntigo) {
+            await updateDoc(d.ref, { adminEmail: novoEmail });
+          }
+          const emails = r.participantesEmails || [];
+          if (emails.some(e => (e || '').toLowerCase() === emailAntigo)) {
+            await updateDoc(d.ref, {
+              participantesEmails: emails.map(e =>
+                (e || '').toLowerCase() === emailAntigo ? novoEmail : e)
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('Não foi possível migrar os roles antigos:', e);
+      }
+
+      // 6. Atualiza o estado local e a UI
+      usuarioEmail = novoEmail;
+      atualizarMenuLateral();
+      atualizarPerfilUI();
+      fecharModalEditarEmail();
+      
+      toast('✅ E-mail trocado com sucesso!');
+      toast('ℹ️ Você foi logado automaticamente na nova conta.');
+
+    } catch (err) {
+      console.error('Erro trocando e-mail:', err);
+      let msg = 'Erro ao trocar e-mail.';
+      if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') msg = 'Senha incorreta.';
+      else if (err.code === 'auth/email-already-in-use') msg = 'Esse e-mail já está em uso. Tente outro.';
+      else if (err.code === 'auth/invalid-email') msg = 'E-mail inválido.';
+      else if (err.code === 'auth/weak-password') msg = 'A senha não atende aos requisitos mínimos.';
+      else if (err?.message) msg = err.message;
+      toast(msg, true);
+    }
+  })();
 }
 
 function atualizarStats() {
@@ -963,6 +1188,15 @@ function abrirModalDetalhes(id) {
   document.getElementById('detalhesTitulo').innerText = r.nome;
   document.getElementById('detalhesAdminNome').innerText = `${r.admin || 'Desconhecido'}${ehAdmin ? ' (você 👑)' : ''}`;
 
+  const adminEl = document.getElementById('detalhesAdminNome');
+  if (r.organizadorId || r.adminEmail) {
+    adminEl.style.cursor = 'pointer';
+    adminEl.style.textDecoration = 'underline';
+  } else {
+    adminEl.style.cursor = 'default';
+    adminEl.style.textDecoration = 'none';
+  }
+
   const txtDesc = document.getElementById('detalhesDescricao');
   if (r.descricao && r.descricao.trim() !== '') {
     txtDesc.innerText = `"${r.descricao}"`;
@@ -1050,12 +1284,12 @@ function abrirModalDetalhes(id) {
   const bodyContent = document.querySelector('#modalDetalhes .body-content');
   const secaoAntiga = document.getElementById('secaoCustos');
   if (secaoAntiga) secaoAntiga.remove();
-  
+
   const containerParticipantesOriginal = document.getElementById('detalhesAvatares')?.closest('div[style*="background:#0f172a"]');
-  
+
   if (isEvento || r.semRacha) {
     if (containerParticipantesOriginal) containerParticipantesOriginal.style.display = 'none';
-    
+
     const divCustos = document.createElement('div');
     divCustos.id = 'secaoCustos';
     divCustos.innerHTML = `<div style="background:#0f172a; padding:14px; border-radius:14px; margin-bottom:16px; text-align:center;">
@@ -1086,6 +1320,8 @@ function abrirModalDetalhes(id) {
     rodape.innerHTML = `<button class="btn btn-danger" onclick="sairDoRole('${r.id}')">❌ Sair do Rolê</button>`;
   } else if (parts.length >= vagas) {
     rodape.innerHTML = `<button class="btn btn-secondary" disabled>😢 Lotado</button>`;
+  } else if (r.semRacha && r.whatsapp) {
+    rodape.innerHTML = `<button class="btn btn-primary" onclick="abrirModalReserva('${r.id}')">🙋 Quero participar</button>`;
   } else if (!usuarioLogado) {
     rodape.innerHTML = `<div style="display:flex; gap:8px;">
       <button class="btn btn-primary" style="flex:1;" onclick="abrirModalConfirmar()">🙋 Quero participar</button>
@@ -1097,14 +1333,13 @@ function abrirModalDetalhes(id) {
 
   document.getElementById('modalDetalhes').classList.add('ativo');
 
-  // MÁGICA FINAL: Roda após o modal abrir
   setTimeout(() => {
     const bContent = document.querySelector('#modalDetalhes .body-content');
     if (!bContent) return;
 
     if (isEvento || r.semRacha) {
       const todasAsDivs = bContent.querySelectorAll('div');
-      
+
       todasAsDivs.forEach(div => {
         if (div.querySelector('.vagas-barra-bg') || (div.textContent.includes('Participantes') && div.textContent.includes('/'))) {
           div.style.display = 'none';
@@ -1118,7 +1353,7 @@ function abrirModalDetalhes(id) {
       avisoPasseio.id = 'secaoCustos';
       avisoPasseio.style.cssText = 'background:#0f172a; padding:14px; border-radius:14px; margin-bottom:16px; text-align:center;';
       avisoPasseio.innerHTML = `<div style="font-size:13px; color:#64748b;">Este é um passeio/evento. O pagamento e as inscrições são feitos direto com o organizador.</div>`;
-      
+
       const rd = document.getElementById('detalhesRodapeBotao');
       if (rd && rd.parentNode) {
         rd.parentNode.insertBefore(avisoPasseio, rd);
@@ -1157,6 +1392,56 @@ function sairDoRole(id) {
       fecharModalDetalhes();
     } catch (e) { toast('Erro: ' + e.message, true); }
   })();
+}
+
+// ============ RESERVA VIA WHATSAPP ============
+function abrirModalReserva(roleId) {
+  const r = todosOsRoles.find(x => x.id == roleId) || roles.find(x => x.id == roleId);
+  if (!r || !r.whatsapp) { toast('Organizador sem WhatsApp cadastrado', true); return; }
+
+  const modal = document.createElement('div');
+  modal.id = 'modalReserva';
+  modal.className = 'modal-overlay center ativo';
+  modal.innerHTML = `
+    <div class="modal-auth" style="max-width:360px;">
+      <button class="btn-fechar" onclick="document.getElementById('modalReserva').remove()">✕</button>
+      <div class="emoji">💬</div>
+      <h2>Reservar vaga</h2>
+      <p class="sub">Você vai falar direto com o organizador no WhatsApp.</p>
+      <div class="input-group">
+        <input type="text" id="reservaNome" placeholder="Seu nome" maxlength="40">
+      </div>
+      <div class="input-group">
+        <input type="number" id="reservaPessoas" placeholder="Quantas pessoas?" min="1" max="20" value="1">
+      </div>
+      <button class="btn btn-primary" onclick="enviarReservaWhats('${r.id}')">Continuar no WhatsApp</button>
+    </div>`;
+  document.body.appendChild(modal);
+  document.getElementById('reservaNome').value = usuarioLogado ? usuarioAtual : '';
+}
+
+function enviarReservaWhats(roleId) {
+  const r = todosOsRoles.find(x => x.id == roleId) || roles.find(x => x.id == roleId);
+  if (!r) return;
+  const nome = document.getElementById('reservaNome').value.trim();
+  const pessoas = parseInt(document.getElementById('reservaPessoas').value, 10) || 1;
+  if (nome.length < 2) { toast('Digite seu nome', true); return; }
+
+  const msg = `Oi! Vim pelo RoleSplit e quero reservar:\n*${r.nome}*\n📅 ${formatarData(r.data)}\n👤 ${nome}\n👥 ${pessoas} pessoa(s)`;
+  const url = `https://wa.me/${limparTelefone(r.whatsapp)}?text=${encodeURIComponent(msg)}`;
+
+  window.open(url, '_blank');
+
+  addDoc(collection(db, 'reservas'), {
+    roleId: r.id,
+    organizadorEmail: r.adminEmail || '',
+    organizadorId: r.organizadorId || '',
+    nome, pessoas,
+    usuarioEmail: usuarioEmail || '',
+    criadoEm: Date.now()
+  }).catch(e => console.warn('Erro registrando reserva:', e));
+
+  document.getElementById('modalReserva')?.remove();
 }
 
 // ============ CONFIRMAR PRESENÇA SEM CADASTRO ============
@@ -1887,6 +2172,7 @@ window.abrirCadastro = abrirCadastro;
 window.abrirModalNome = abrirModalNome;
 window.abrirPerfilAdmin = abrirPerfilAdmin;
 window.abrirPerfilPublico = abrirPerfilPublico;
+window.abrirPerfilOrganizador = abrirPerfilOrganizador;
 window.fecharPerfilPublico = fecharPerfilPublico;
 window.toggleSeguir = toggleSeguir;
 
@@ -1904,6 +2190,8 @@ window.abrirModalDetalhes = abrirModalDetalhes;
 window.fecharModalDetalhes = fecharModalDetalhes;
 window.entrarNoRole = entrarNoRole;
 window.sairDoRole = sairDoRole;
+window.abrirModalReserva = abrirModalReserva;
+window.enviarReservaWhats = enviarReservaWhats;
 
 window.abrirModalConfirmar = abrirModalConfirmar;
 window.fecharModalConfirmar = fecharModalConfirmar;
@@ -1937,6 +2225,10 @@ window.confirmarExclusao = confirmarExclusao;
 window.fecharModalTransferir = fecharModalTransferir;
 window.confirmarTransferencia = confirmarTransferencia;
 
+window.abrirModalEditarEmail = abrirModalEditarEmail;
+window.fecharModalEditarEmail = fecharModalEditarEmail;
+window.confirmarTrocaEmail = confirmarTrocaEmail;
+
 // ============ INIT ============
 setTimeout(() => {
   atualizarPreview();
@@ -1952,3 +2244,5 @@ setTimeout(async () => {
   await inicializarFormCriar();
   inicializarChipsTipo();
 }, 1500);
+
+
